@@ -1,35 +1,61 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy_egui::{egui, EguiContext};
+use bevy_egui::{
+    egui::{
+        self,
+        FontFamily::Proportional,
+        FontId,
+        TextStyle::{Body, Button, Heading, Monospace, Small},
+    },
+    EguiContexts,
+};
 
-use crate::{grid::GridEvent, solve_buffer::UpdateTimer};
+use crate::{
+    grid::{GridEvent, DEFAULT_GRID_SIZE, MAX_GRID_SIZE, MIN_GRID_SIZE},
+    solve_buffer::UpdateTimer,
+};
 
+/// Current slider values.
+pub struct GuiState {
+    grid_size: usize,
+    solve_speed_divisor: f32,
+}
+impl Default for GuiState {
+    fn default() -> Self {
+        Self {
+            grid_size: DEFAULT_GRID_SIZE,
+            solve_speed_divisor: 1.,
+        }
+    }
+}
 
 pub fn gui(
-    mut ctx: ResMut<EguiContext>,
-    mut grid_event_writer: EventWriter<GridEvent>,
-    grid_size: &mut usize,
-    solve_speed_divisor: &mut f32,
-    mut update_timer: ResMut<UpdateTimer>
-) {
-    use crate::gui::egui::TextStyle::{Heading, Body, Monospace, Small, Button};
-    use crate::gui::egui::FontFamily::{Proportional};
-    use crate::gui::egui::FontId;
-    let mut style = (*ctx.ctx_mut().style()).clone();
-    style.text_styles = [
-        (Heading, FontId::new(70.0, Proportional)),
-        (Body, FontId::new(20.0, Proportional)),
-        (Monospace, FontId::new(14.0, Proportional)),
-        (Button, FontId::new(30.0, Proportional)),
-        (Small, FontId::new(10.0, Proportional)),
-    ].into();
-    style.spacing.slider_width = 250.;
-    
-    ctx.ctx_mut().set_style(style);
-    egui::SidePanel::right("GUI panel")
-        .exact_width(410.)
-        .show(ctx.ctx_mut(), |ui| {
+    mut contexts: EguiContexts,
+    mut grid_events: MessageWriter<GridEvent>,
+    mut state: Local<GuiState>,
+    mut update_timer: ResMut<UpdateTimer>,
+) -> Result {
+    let ctx = contexts.ctx_mut()?;
+    ctx.global_style_mut(|style| {
+        style.text_styles = [
+            (Heading, FontId::new(70.0, Proportional)),
+            (Body, FontId::new(20.0, Proportional)),
+            (Monospace, FontId::new(14.0, Proportional)),
+            (Button, FontId::new(30.0, Proportional)),
+            (Small, FontId::new(10.0, Proportional)),
+        ]
+        .into();
+        style.drag_value_text_style = Monospace;
+        style.spacing.slider_width = 250.;
+        style.spacing.slider_rail_height = 12.;
+        style.visuals.handle_shape = egui::style::HandleShape::Circle;
+    });
+
+    let mut root = egui::Ui::new(ctx.clone(), "root".into(), egui::UiBuilder::new());
+    egui::Panel::right("GUI panel")
+        .exact_size(410.)
+        .show(&mut root, |ui| {
             ui.heading("Pathfinding");
             ui.small("Jack Kingham");
 
@@ -39,16 +65,16 @@ pub fn gui(
                 //Solve, Clear, Reset buttons
                 ui.horizontal(|ui| {
                     ui.add_space(35.);
-                    if ui.button("Solve").clicked() {
-                        grid_event_writer.send(GridEvent::Solve);
+                    if button(ui, "Solve") {
+                        grid_events.write(GridEvent::Solve);
                     }
                     ui.add_space(25.);
-                    if ui.button("Clear").clicked() {
-                        grid_event_writer.send(GridEvent::Clear);
+                    if button(ui, "Clear") {
+                        grid_events.write(GridEvent::Clear);
                     }
                     ui.add_space(25.);
-                    if ui.button("Reset").clicked() {
-                        grid_event_writer.send(GridEvent::Reset);
+                    if button(ui, "Reset") {
+                        grid_events.write(GridEvent::Reset);
                     }
                 });
                 ui.add_space(25.);
@@ -56,9 +82,12 @@ pub fn gui(
                 //Grid size slider
                 ui.horizontal(|ui| {
                     ui.label("Grid Size: ");
-                    let range_slider = ui.add(egui::Slider::new(grid_size, 5..=100).step_by(1.));
+                    let range_slider = ui.add(
+                        egui::Slider::new(&mut state.grid_size, MIN_GRID_SIZE..=MAX_GRID_SIZE)
+                            .step_by(1.),
+                    );
                     if range_slider.drag_started() || range_slider.changed() {
-                        grid_event_writer.send(GridEvent::Resize(*grid_size));
+                        grid_events.write(GridEvent::Resize(state.grid_size));
                     }
                 });
                 ui.add_space(25.);
@@ -67,13 +96,25 @@ pub fn gui(
                 ui.horizontal(|ui| {
                     ui.label("Solve\nSpeed: ");
                     ui.add_space(18.);
-                    let range_slider = ui.add(egui::Slider::new(solve_speed_divisor, 0.01..=1.0).step_by(0.01));
+                    let range_slider = ui.add(
+                        egui::Slider::new(&mut state.solve_speed_divisor, 0.01..=1.0).step_by(0.01),
+                    );
                     if range_slider.drag_started() || range_slider.changed() {
-                        update_timer.0.set_duration(Duration::from_millis((1./solve_speed_divisor.clone()) as u64));
+                        update_timer.0.set_duration(Duration::from_millis(
+                            (1. / state.solve_speed_divisor) as u64,
+                        ));
                     }
                 });
                 ui.add_space(25.);
             });
-        }
-    );
+        });
+
+    Ok(())
+}
+
+/// Adds a button and returns whether it was clicked.
+fn button(ui: &mut egui::Ui, text: &str) -> bool {
+    //egui draws button text in the Body style unless told otherwise
+    ui.button(egui::RichText::new(text).text_style(Button))
+        .clicked()
 }
