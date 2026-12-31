@@ -8,7 +8,23 @@ rust-version = "1.97.1"
 unsafe_code = "forbid"
 
 [dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["2d"] }
+# Only the features the app uses: the "2d" bundle adds several MB to the wasm.
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_log",
+    "bevy_winit",
+    "x11",
+    "wayland",
+    "webgl2",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_picking",
+    "sprite_picking",
+] }
 bevy_egui = { version = "0.43.2", default-features = false, features = ["default_fonts", "picking", "render"] }
 
 # Not used directly: pins the version Bevy pulls in, which must exactly match
@@ -19,7 +35,7 @@ wasm-bindgen = "=0.2.130"
 # Release build tuned for download size, used by `just build-wasm`.
 [profile.wasm-release]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = "debuginfo"
